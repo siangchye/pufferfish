@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Pufferfish Math Adventure</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+  body {
+    margin: 0;
+    overflow: hidden;
+    font-family: "Comic Sans MS", cursive, sans-serif;
+    background: linear-gradient(to bottom, #0a2540, #1e81b0);
+    color: white;
+    text-align: center;
+  }
+
+  canvas {
+    display: block;
+    margin: auto;
+    background: transparent;
+    touch-action: none;
+  }
+
+  #gameUI {
+    position: absolute;
+    top: 5px;
+    left: 5px;
+    color: white;
+    font-size: 16px;
+    text-shadow: 2px 2px 5px black;
+  }
+
+  #questionBox {
+    position: absolute;
+    bottom: 80px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0,0,0,0.7);
+    padding: 10px;
+    border-radius: 15px;
+    max-width: 90%;
+  }
+
+  button {
+    padding: 10px 15px;
+    margin: 5px;
+    border-radius: 10px;
+    border: none;
+    font-size: 16px;
+    cursor: pointer;
+    background: dodgerblue;
+    color: white;
+  }
+
+  #controls {
+    position: absolute;
+    bottom: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+  }
+
+  .ctrlBtn {
+    width: 60px;
+    height: 60px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.3);
+    border: 2px solid white;
+    font-size: 24px;
+    color: white;
+    text-align: center;
+    line-height: 60px;
+    user-select: none;
+  }
+
+  #sticker {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    display: none;
+    font-size: 60px;
+  }
+</style>
+</head>
+<body>
+<canvas id="gameCanvas" width="800" height="500"></canvas>
+
+<div id="gameUI">
+  <div>Level: <span id="level">1</span></div>
+  <div>Lives: <span id="lives">10</span></div>
+  <div>High Score: <span id="highscore">0</span></div>
+  <div>Time Left: <span id="timer">10</span>s</div>
+</div>
+
+<div id="questionBox">
+  <div id="questionText">Click Start to Begin!</div>
+  <button onclick="startGame()">Start</button>
+</div>
+
+<div id="controls">
+  <div class="ctrlBtn" ontouchstart="move('up')" ontouchend="stop()">▲</div>
+  <div class="ctrlBtn" ontouchstart="move('left')" ontouchend="stop()">◀</div>
+  <div class="ctrlBtn" ontouchstart="move('down')" ontouchend="stop()">▼</div>
+  <div class="ctrlBtn" ontouchstart="move('right')" ontouchend="stop()">▶</div>
+</div>
+
+<div id="sticker">🏆</div>
+
+<audio id="correctSound" src="https://cdn.pixabay.com/audio/2021/08/09/audio_2f9a7d6c65.mp3"></audio>
+<audio id="wrongSound" src="https://cdn.pixabay.com/audio/2022/03/15/audio_62e5e4b8d6.mp3"></audio>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+let pufferfish = { x: 400, y: 250, size: 40, dx: 0, dy: 0 };
+let bubbles = [];
+let keys = {};
+let question, answer;
+
+let level = 1;
+let lives = 10;
+let highscore = localStorage.getItem("pufferHighScore") || 0;
+let timer = 10;
+let countdown;
+let gameRunning = false;
+let difficulty = 1; // base difficulty
+
+document.getElementById("highscore").innerText = highscore;
+
+document.addEventListener("keydown", e => { keys[e.key] = true; });
+document.addEventListener("keyup", e => { keys[e.key] = false; });
+
+function startGame() {
+  level = 1;
+  lives = 10;
+  timer = 10;
+  gameRunning = true;
+  nextQuestion();
+  gameLoop();
+}
+
+function nextQuestion() {
+  if (level > 50) { endGame("🎉 You Win! 🎉"); return; }
+
+  // Timer decreases as levels go up
+  timer = Math.max(5, 12 - Math.floor(level / 3));
+  question = generateQuestion();
+  renderAnswerButtons();
+  startTimer();
+}
+
+function generateQuestion() {
+  let a, b, op, ans;
+  
+  if (level < 10) {
+    a = Math.floor(Math.random() * 10 + 1);
+    b = Math.floor(Math.random() * 10 + 1);
+    op = ["+", "-", "×"][Math.floor(Math.random() * 3)];
+  } else if (level < 25) {
+    a = Math.floor(Math.random() * 20 + 1);
+    b = Math.floor(Math.random() * 20 + 1);
+    op = ["+", "-", "×"][Math.floor(Math.random() * 3)];
+  } else {
+    a = Math.floor(Math.random() * 50 + 1);
+    b = Math.floor(Math.random() * 12 + 1);
+    op = ["+", "-", "×", "÷"][Math.floor(Math.random() * 4)];
+  }
+
+  if (op === "+") ans = a + b;
+  if (op === "-") ans = a - b;
+  if (op === "×") ans = a * b;
+  if (op === "÷") {
+    ans = Math.floor(a / b);
+    a = ans * b; // ensure division is exact
+  }
+
+  return { text: `${a} ${op} ${b} = ?`, answer: ans };
+}
+
+function renderAnswerButtons() {
+  const box = document.getElementById("questionBox");
+  box.innerHTML = `<div id="questionText">${question.text}</div>`;
+  let correctPos = Math.floor(Math.random() * 3);
+  for (let i = 0; i < 3; i++) {
+    let btn = document.createElement("button");
+    if (i === correctPos) {
+      btn.innerText = question.answer;
+      btn.onclick = () => correctAnswer();
+    } else {
+      btn.innerText = question.answer + (Math.floor(Math.random() * 10) - 5);
+      btn.onclick = () => wrongAnswer();
+    }
+    box.appendChild(btn);
+  }
+  let skipBtn = document.createElement("button");
+  skipBtn.innerText = "Skip";
+  skipBtn.onclick = () => skipQuestion();
+  box.appendChild(skipBtn);
+}
+
+function correctAnswer() {
+  level++;
+  playSound("correctSound");
+  if (level % 10 === 0) showSticker();
+  updateUI();
+  nextQuestion();
+}
+
+function wrongAnswer() {
+  level = Math.max(1, level - 1);
+  lives--;
+  playSound("wrongSound");
+  checkGameOver();
+  updateUI();
+  nextQuestion();
+}
+
+function skipQuestion() {
+  level = Math.max(1, level - 1);
+  playSound("wrongSound");
+  updateUI();
+  nextQuestion();
+}
+
+function startTimer() {
+  clearInterval(countdown);
+  countdown = setInterval(() => {
+    timer--;
+    document.getElementById("timer").innerText = timer;
+    if (timer <= 0) {
+      clearInterval(countdown);
+      wrongAnswer();
+    }
+  }, 1000);
+}
+
+function updateUI() {
+  document.getElementById("level").innerText = level;
+  document.getElementById("lives").innerText = lives;
+}
+
+function checkGameOver() {
+  if (lives <= 0) endGame("Game Over 💀");
+}
+
+function endGame(message) {
+  gameRunning = false;
+  clearInterval(countdown);
+  alert(message);
+  if (level > highscore) {
+    highscore = level;
+    localStorage.setItem("pufferHighScore", highscore);
+  }
+  document.getElementById("highscore").innerText = highscore;
+}
+
+function playSound(id) {
+  let s = document.getElementById(id);
+  s.currentTime = 0;
+  s.play();
+}
+
+function showSticker() {
+  const sticker = document.getElementById("sticker");
+  sticker.style.display = "block";
+  setTimeout(() => { sticker.style.display = "none"; }, 2000);
+}
+
+function gameLoop() {
+  if (!gameRunning) return;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Background bubbles
+  if (Math.random() < 0.1) {
+    bubbles.push({ x: Math.random() * canvas.width, y: canvas.height, r: Math.random() * 5 + 2 });
+  }
+  bubbles.forEach(b => { b.y -= 1; });
+  bubbles = bubbles.filter(b => b.y > 0);
+  ctx.fillStyle = "rgba(173,216,230,0.6)";
+  bubbles.forEach(b => {
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  // Pufferfish movement
+  if (keys["ArrowUp"]) pufferfish.dy = -2;
+  else if (keys["ArrowDown"]) pufferfish.dy = 2;
+  else pufferfish.dy = 0;
+  if (keys["ArrowLeft"]) pufferfish.dx = -2;
+  else if (keys["ArrowRight"]) pufferfish.dx = 2;
+  else pufferfish.dx = 0;
+
+  pufferfish.x += pufferfish.dx;
+  pufferfish.y += pufferfish.dy;
+  pufferfish.x = Math.max(pufferfish.size, Math.min(canvas.width - pufferfish.size, pufferfish.x));
+  pufferfish.y = Math.max(pufferfish.size, Math.min(canvas.height - pufferfish.size, pufferfish.y));
+
+  // Draw Pufferfish
+  ctx.beginPath();
+  ctx.arc(pufferfish.x, pufferfish.y, pufferfish.size, 0, Math.PI * 2);
+  ctx.fillStyle = "yellow";
+  ctx.fill();
+  ctx.strokeStyle = "orange";
+  ctx.stroke();
+
+  requestAnimationFrame(gameLoop);
+}
+
+// Mobile controls
+function move(dir) {
+  if (dir === "up") keys["ArrowUp"] = true;
+  if (dir === "down") keys["ArrowDown"] = true;
+  if (dir === "left") keys["ArrowLeft"] = true;
+  if (dir === "right") keys["ArrowRight"] = true;
+}
+function stop() { keys = {}; }
+</script>
+</body>
+</html>
